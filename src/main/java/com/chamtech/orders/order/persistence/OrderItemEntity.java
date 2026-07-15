@@ -55,8 +55,8 @@ public class OrderItemEntity {
         this.productSku = product.getSku();
         this.productName = product.getName();
         this.quantity = quantity;
-        this.unitPrice = product.getPrice().setScale(2, RoundingMode.HALF_UP);
-        this.subtotal = unitPrice.multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.HALF_UP);
+        this.unitPrice = product.getPrice().setScale(2, RoundingMode.UNNECESSARY);
+        this.subtotal = unitPrice.multiply(BigDecimal.valueOf(quantity)).setScale(2, RoundingMode.UNNECESSARY);
     }
 
     public UUID getId() {
@@ -87,4 +87,3 @@ public class OrderItemEntity {
         return subtotal;
     }
 }
-

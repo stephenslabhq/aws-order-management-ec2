@@ -6,7 +6,7 @@ ChamTech is not a company or a commercial product. All names, identifiers and da
 
 ## Project status
 
-**In progress — functional MVP implementation.** The Java 21 build and 15 automated tests pass. Docker Engine and a PostgreSQL-backed HTTP smoke test were not available in the implementation workspace, so this version is not labeled `Release candidate` or `Released` yet.
+**In progress — audit remediation applied, verification pending.** The independent audit verified 16 tests in the source baseline. This remediation adds eight monetary-limit and security tests, for 24 test methods in the current source. Maven dependency resolution and Docker were unavailable in the remediation workspace, so the corrected suite, package and PostgreSQL-backed smoke flow must be rerun on a connected host before considering `Release candidate`. This version is not `Released`.
 
 ## What the MVP implements
 
@@ -17,6 +17,7 @@ ChamTech is not a company or a commercial product. All names, identifiers and da
 - Orders containing multiple products.
 - Historical unit-price, product-name and SKU snapshots in every order item.
 - Server-side totals using `BigDecimal`.
+- Explicit limits of `999999999999.99` per product, `1000` units per line and `100` lines per order.
 - `PENDING → CONFIRMED` and `PENDING → CANCELLED` transitions.
 - Terminal `CONFIRMED` and `CANCELLED` states.
 - Consistent errors and propagated/generated `X-Correlation-ID` values.
@@ -93,9 +94,12 @@ cp .env.example .env
 | `JWT_EXPIRATION_SECONDS` | No | Access-token lifetime; defaults to `3600`. |
 | `LOCAL_ADMIN_USERNAME` | Local profile | Synthetic ADMIN username; defaults to `admin`. |
 | `LOCAL_ADMIN_PASSWORD` | Local profile | Synthetic local-only password. |
+| `LOCAL_OPERATOR_PASSWORD` | HTTP smoke file | Synthetic OPERATOR password used only by `http/requests.http`. |
 | `SERVER_PORT` | No | Host/API port; defaults to `8080`. |
 
 `JWT_SECRET`, `DB_PASSWORD` and `LOCAL_ADMIN_PASSWORD` have no functional values in the repository. The application fails fast when required values are missing. Never commit `.env`.
+
+No Spring profile is active by default. The synthetic ADMIN initializer only exists in the `local` profile, which must be selected explicitly. Docker Compose already sets `SPRING_PROFILES_ACTIVE=local`.
 
 ## Run with Docker Compose
 
@@ -157,6 +161,8 @@ After the API starts:
 - OpenAPI YAML: `http://localhost:8080/v3/api-docs.yaml`
 - Versioned snapshot: [docs/openapi.yaml](docs/openapi.yaml)
 
+Swagger UI and both runtime OpenAPI representations are public; business endpoints remain authenticated.
+
 All business endpoints use `/api/v1`.
 
 ## Main endpoints
@@ -188,12 +194,14 @@ All business endpoints use `/api/v1`.
 
 1. Login.
 2. Create a customer.
-3. Create a product.
-4. Create an order without sending a total.
+3. Create two products.
+4. Create an order without sending a total and verify the server total.
 5. Get the order.
 6. Confirm the order.
 7. Attempt an invalid terminal-state transition.
 8. Run a paginated filtered query.
+9. Verify ADMIN/OPERATOR permissions.
+10. Exercise valid and invalid monetary boundaries.
 
 The file reads `LOCAL_ADMIN_PASSWORD` from `.env`; it does not embed credentials.
 
@@ -214,7 +222,7 @@ Error responses have one stable shape:
 }
 ```
 
-Passwords, JWTs, secrets, SQL and stack traces are not returned or logged.
+Passwords, complete JWTs, secrets, request bodies, authorization headers, SQL details and stack traces are never returned to clients. Unexpected exceptions are logged server-side with the correlation ID, request path and complete exception for internal diagnosis; the handler does not log headers or request bodies.
 
 ## Tests
 
@@ -224,7 +232,9 @@ Run the verified suite:
 ./mvnw clean test
 ```
 
-The current suite has 16 tests covering:
+The independent audit verified 16 tests in the source baseline. The corrected source now contains 24 test methods: the original 16 plus eight tests for valid/invalid price, quantity and line-count boundaries, the theoretical maximum total, service-layer rejection, the public OpenAPI YAML route and the HTTP validation error. Their latest execution status is recorded in [docs/verification-report.md](docs/verification-report.md).
+
+The suite covers:
 
 - Exact `BigDecimal` total calculation and price snapshots.
 - Rejection of client-supplied order totals.
@@ -238,6 +248,10 @@ The current suite has 16 tests covering:
 - Unauthenticated access.
 - Critical HTTP order-creation flow with MockMvc.
 - Correlation-ID propagation.
+- Maximum valid and first invalid product prices.
+- Maximum valid and first invalid item quantities and order line counts.
+- The theoretical maximum order total in `NUMERIC(19,2)`.
+- Public access to `/v3/api-docs.yaml`.
 
 The tests do not use H2. PostgreSQL/Testcontainers integration tests are intentionally deferred until Docker is available.
 
@@ -252,6 +266,16 @@ The tests do not use H2. PostgreSQL/Testcontainers integration tests are intenti
 - Orders are never deleted.
 - Users, customers and products are explicitly deactivated; there is no generic soft-delete mechanism.
 
+### Monetary limits
+
+The database uses `NUMERIC(19,2)`, whose largest positive value is `99,999,999,999,999,999.99`. The API and domain enforce:
+
+- Maximum product/unit price: `999,999,999,999.99`.
+- Maximum quantity per line: `1,000`.
+- Maximum lines per order: `100`.
+
+Therefore, the maximum subtotal is `999,999,999,999.99 × 1,000 = 999,999,999,999,990.00`, and the maximum order total is `999,999,999,999,990.00 × 100 = 99,999,999,999,999,000.00`. That total is `999.99` below the `NUMERIC(19,2)` ceiling. Bean Validation rejects invalid HTTP requests with `400 VALIDATION_ERROR`; defensive domain checks return specific `422` codes before persistence. Flyway V2 adds database constraints for defense in depth.
+
 ## Known limitations
 
 - Docker build, Compose startup and the PostgreSQL-backed smoke test still require verification on a host with Docker Engine.
@@ -259,6 +283,7 @@ The tests do not use H2. PostgreSQL/Testcontainers integration tests are intenti
 - No public deployment is included.
 - JWT is a local MVP access token without refresh or revocation support.
 - Advanced search, audit history, optimistic locking and production observability are outside this MVP.
+- The paginated order query can produce N+1 reads while mapping lazy relationships. It is intentionally deferred for measured optimization after the MVP; no query strategy was changed in this remediation.
 
 ## Security and disclosure
 

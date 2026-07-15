@@ -32,6 +32,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -117,6 +118,22 @@ class ApiSecurityAndFlowMvcTest {
     }
 
     @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    void rejectsProductPriceAboveMaximumWithSpecificValidationError() throws Exception {
+        mockMvc.perform(post("/api/v1/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sku":"MAX-1","name":"Excessive","price":1000000000000.00}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("Request validation failed"))
+                .andExpect(jsonPath("$.fieldErrors.price").exists());
+
+        verifyNoInteractions(productService);
+    }
+
+    @Test
     @WithMockUser(username = "operator", roles = "OPERATOR")
     void executesCriticalCreateOrderHttpFlow() throws Exception {
         UUID customerId = UUID.randomUUID();
@@ -183,5 +200,11 @@ class ApiSecurityAndFlowMvcTest {
         mockMvc.perform(get("/api/v1/products"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void permitsYamlOpenApiRouteWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/v3/api-docs.yaml"))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotEqualTo(401));
     }
 }

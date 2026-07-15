@@ -31,13 +31,14 @@ DTOs remain in each module's `api` package. JPA entities remain in `persistence`
 
 `OrderService.create` performs the entire write as one transaction:
 
-1. Reject an empty order defensively, even though the API DTO is also validated.
+1. Reject an empty order or more than 100 lines defensively, even though the API DTO is also validated.
 2. Load and verify the active customer.
 3. Resolve the active authenticated user.
 4. Resolve every requested product and reject unknown or inactive products.
 5. Copy SKU, name and current `BigDecimal` price into each `OrderItem`.
-6. Calculate each subtotal and the complete total on the server.
-7. Persist the order and all items with one aggregate cascade.
+6. Enforce price `≤ 999999999999.99`, quantity `≤ 1000`, subtotal and aggregate monetary limits before persistence.
+7. Calculate each subtotal and the complete total on the server.
+8. Persist the order and all items with one aggregate cascade.
 
 The client cannot send a total because `CreateOrderRequest` has no such field.
 
@@ -73,13 +74,12 @@ The initial migration creates:
 - `customer_orders`
 - `order_items`
 
-Foreign keys preserve ownership and historical references. Check constraints protect role, state, positive prices, quantities and subtotals. Indexes support customer, state and recency queries.
+Foreign keys preserve ownership and historical references. V1 check constraints protect role, state and positive monetary values. V2 adds maximum price, quantity, subtotal and total constraints as defense in depth. The 100-line aggregate limit remains an application/domain invariant because it spans rows. Indexes support customer, state and recency queries.
 
 ## Error boundary
 
-All controlled errors contain `code`, `message`, `timestamp`, `path`, `correlationId` and `fieldErrors`. Authentication/authorization failures use the same representation whether they occur in the security filter chain or method authorization. Unexpected errors expose a neutral message only.
+All controlled errors contain `code`, `message`, `timestamp`, `path`, `correlationId` and `fieldErrors`. Authentication/authorization failures use the same representation whether they occur in the security filter chain or method authorization. Unexpected errors expose a neutral message only and are logged internally with correlation ID, path and complete exception; headers and bodies are not logged by the handler.
 
 ## Deferred decisions
 
-Testcontainers, optimistic locking, full audit history, token revocation, metrics and external deployment are V1 concerns. Kafka, Redis, Kubernetes, payments, inventory and messaging are explicitly outside the project scope.
-
+Testcontainers, optimistic locking, full audit history, token revocation, metrics and external deployment are V1 concerns. The possible N+1 behavior in paginated order mapping is a documented future optimization that requires measurement and was intentionally left unchanged for MVP safety. Kafka, Redis, Kubernetes, payments, inventory and messaging are explicitly outside the project scope.

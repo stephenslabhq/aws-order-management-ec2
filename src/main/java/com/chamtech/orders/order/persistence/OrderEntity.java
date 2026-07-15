@@ -1,8 +1,11 @@
 package com.chamtech.orders.order.persistence;
 
 import com.chamtech.orders.customer.persistence.CustomerEntity;
+import com.chamtech.orders.order.domain.OrderLimits;
 import com.chamtech.orders.order.domain.OrderStatus;
 import com.chamtech.orders.product.persistence.ProductEntity;
+import com.chamtech.orders.shared.domain.MonetaryLimits;
+import com.chamtech.orders.shared.error.BusinessRuleException;
 import com.chamtech.orders.user.persistence.UserEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -72,9 +75,41 @@ public class OrderEntity {
     }
 
     public void addItem(ProductEntity product, int quantity) {
+        if (items.size() >= OrderLimits.MAX_ITEMS) {
+            throw new BusinessRuleException(
+                    "ORDER_ITEM_LIMIT_EXCEEDED",
+                    "An order must contain at most 100 items"
+            );
+        }
+        if (quantity < 1 || quantity > OrderLimits.MAX_QUANTITY) {
+            throw new BusinessRuleException(
+                    "ORDER_ITEM_QUANTITY_OUT_OF_RANGE",
+                    "Order item quantity must be between 1 and 1000"
+            );
+        }
+        if (product.getPrice().compareTo(MonetaryLimits.MAX_PRODUCT_PRICE) > 0) {
+            throw new BusinessRuleException(
+                    "PRODUCT_PRICE_OUT_OF_RANGE",
+                    "Product price must not exceed 999999999999.99"
+            );
+        }
         OrderItemEntity item = new OrderItemEntity(this, product, quantity);
+        if (item.getSubtotal().compareTo(OrderLimits.MAX_SUBTOTAL) > 0) {
+            throw new BusinessRuleException(
+                    "ORDER_SUBTOTAL_LIMIT_EXCEEDED",
+                    "Order item subtotal exceeds the supported monetary limit"
+            );
+        }
+        BigDecimal updatedTotal = total.add(item.getSubtotal()).setScale(2, RoundingMode.UNNECESSARY);
+        if (updatedTotal.compareTo(OrderLimits.MAX_TOTAL) > 0
+                || updatedTotal.compareTo(MonetaryLimits.NUMERIC_19_2_MAX) > 0) {
+            throw new BusinessRuleException(
+                    "ORDER_TOTAL_LIMIT_EXCEEDED",
+                    "Order total exceeds the supported monetary limit"
+            );
+        }
         items.add(item);
-        total = total.add(item.getSubtotal()).setScale(2, RoundingMode.HALF_UP);
+        total = updatedTotal;
     }
 
     public void changeStatus(OrderStatus target) {
@@ -125,4 +160,3 @@ public class OrderEntity {
         return updatedAt;
     }
 }
-

@@ -6,6 +6,7 @@ import com.chamtech.orders.order.api.CreateOrderRequest;
 import com.chamtech.orders.order.api.OrderItemRequest;
 import com.chamtech.orders.order.api.OrderItemResponse;
 import com.chamtech.orders.order.api.OrderResponse;
+import com.chamtech.orders.order.domain.OrderLimits;
 import com.chamtech.orders.order.domain.OrderStatus;
 import com.chamtech.orders.order.persistence.OrderEntity;
 import com.chamtech.orders.order.persistence.OrderItemEntity;
@@ -49,6 +50,12 @@ public class OrderService {
     public OrderResponse create(CreateOrderRequest request, String operatorUsername) {
         if (request.items() == null || request.items().isEmpty()) {
             throw new BusinessRuleException("ORDER_REQUIRES_ITEMS", "An order must contain at least one item");
+        }
+        if (request.items().size() > OrderLimits.MAX_ITEMS) {
+            throw new BusinessRuleException(
+                    "ORDER_ITEM_LIMIT_EXCEEDED",
+                    "An order must contain at most 100 items"
+            );
         }
 
         CustomerEntity customer = customerRepository.findById(request.customerId())
@@ -135,4 +142,3 @@ public class OrderService {
         );
     }
 }
-

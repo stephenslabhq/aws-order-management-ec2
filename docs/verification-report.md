@@ -1,162 +1,182 @@
-# Verification report
+# Audit remediation verification report
 
-**Date:** 13 July 2026  
-**Branch:** `main` (local working tree, no remote push)  
+**Date:** 14 July 2026
+**Input:** `cham-orders-api-source(3).zip`
+**Independent audit baseline:** 16 passing tests
 **Recommended state:** **In progress**
 
 ## Outcome
 
-The Cham Orders API MVP implementation is present and produces an executable Spring Boot JAR. The Java build and 16 automated tests pass with Java 21. Compose syntax, YAML documents, secrets patterns and confidentiality constraints were checked.
+The six requested findings were addressed in source without adding functional scope or introducing new technologies. Monetary values are bounded at the HTTP, domain and database layers; the public OpenAPI YAML route is allowed; the implicit local profile was removed; unexpected errors are logged internally; documentation and smoke requests were updated; and the possible paginated-order N+1 behavior remains deliberately deferred.
 
-The project is not a Release Candidate because Docker Engine is unavailable in this workspace. The API/PostgreSQL containers, Flyway startup, runtime OpenAPI endpoint and complete HTTP smoke flow therefore remain unverified.
+The corrected source contains 24 `@Test` methods: the 16-test audited baseline plus eight regression tests. This workspace could not resolve Maven dependencies from Maven Central, so neither the corrected test suite nor the package build is reported as passing. Docker is not installed, so Compose, PostgreSQL startup and the HTTP smoke flow were not executed. The project therefore remains **In progress**, not `Release candidate` and not `Released`.
 
-## Repository structure
+## Exact files changed
+
+### Modified
+
+1. `.env.example`
+2. `CHANGELOG.md`
+3. `README.md`
+4. `docs/architecture.md`
+5. `docs/openapi.yaml`
+6. `docs/verification-report.md`
+7. `http/requests.http`
+8. `src/main/java/com/chamtech/orders/auth/security/SecurityConfig.java`
+9. `src/main/java/com/chamtech/orders/order/api/CreateOrderRequest.java`
+10. `src/main/java/com/chamtech/orders/order/api/OrderItemRequest.java`
+11. `src/main/java/com/chamtech/orders/order/application/OrderService.java`
+12. `src/main/java/com/chamtech/orders/order/persistence/OrderEntity.java`
+13. `src/main/java/com/chamtech/orders/order/persistence/OrderItemEntity.java`
+14. `src/main/java/com/chamtech/orders/product/api/CreateProductRequest.java`
+15. `src/main/java/com/chamtech/orders/product/api/UpdateProductRequest.java`
+16. `src/main/java/com/chamtech/orders/product/persistence/ProductEntity.java`
+17. `src/main/java/com/chamtech/orders/shared/error/GlobalExceptionHandler.java`
+18. `src/main/resources/application.yml`
+19. `src/test/java/com/chamtech/orders/api/ApiSecurityAndFlowMvcTest.java`
+20. `src/test/java/com/chamtech/orders/order/application/OrderServiceTest.java`
+21. `src/test/java/com/chamtech/orders/order/persistence/OrderEntityTest.java`
+22. `src/test/java/com/chamtech/orders/validation/RequestValidationTest.java`
+
+### Added
+
+23. `src/main/java/com/chamtech/orders/order/domain/OrderLimits.java`
+24. `src/main/java/com/chamtech/orders/shared/domain/MonetaryLimits.java`
+25. `src/main/resources/application-local.yml`
+26. `src/main/resources/db/migration/V2__add_monetary_limit_constraints.sql`
+
+No files were deleted.
+
+## Corrections
+
+### 1. Monetary overflow prevention
+
+The following limits are now shared by request validation and defensive domain rules:
+
+- Maximum product/unit price: `999999999999.99`.
+- Maximum quantity per order line: `1000`.
+- Maximum order lines: `100`.
+
+Mathematical proof:
 
 ```text
-cham-orders-api/
-├── .github/workflows/ci.yml
-├── .mvn/wrapper/maven-wrapper.properties
-├── diagrams/
-│   ├── architecture.mmd
-│   └── architecture.svg
-├── docs/
-│   ├── architecture.md
-│   ├── openapi.yaml
-│   └── verification-report.md
-├── http/requests.http
-├── src/
-│   ├── main/
-│   │   ├── java/com/chamtech/orders/
-│   │   │   ├── auth/
-│   │   │   ├── customer/
-│   │   │   ├── order/
-│   │   │   ├── product/
-│   │   │   ├── shared/
-│   │   │   └── user/
-│   │   └── resources/
-│   │       ├── db/migration/V1__create_cham_orders_schema.sql
-│   │       └── application.yml
-│   └── test/
-│       ├── java/com/chamtech/orders/
-│       └── resources/application-test.yml
-├── .dockerignore
-├── .env.example
-├── .gitignore
-├── CHANGELOG.md
-├── compose.yaml
-├── Dockerfile
-├── LICENSE
-├── mvnw
-├── mvnw.cmd
-├── pom.xml
-├── README.md
-└── SECURITY.md
+maximum subtotal = 999999999999.99 × 1000
+                 = 999999999999990.00
+
+maximum total    = 999999999999990.00 × 100
+                 = 99999999999999000.00
+
+NUMERIC(19,2) maximum
+                 = 99999999999999999.99
+
+remaining margin = 999.99
 ```
 
-## Completed functionality
+`CreateProductRequest` and `UpdateProductRequest` now use `@DecimalMax` and 12 integer digits. `CreateOrderRequest` uses `@Size(max = 100)`, while `OrderItemRequest` retains an explicit maximum of 1000 through a shared constant.
 
-- Java 21 / Spring Boot 3.5.16 feature-first modular monolith.
-- Flyway-owned PostgreSQL schema for users, customers, products, orders and order items.
-- JWT access login, BCrypt password hashes and local synthetic ADMIN initializer.
-- `ADMIN` and `OPERATOR` permissions, including negative authorization responses.
-- User creation/list/deactivation.
-- Customer create/get/page/update/deactivation.
-- Product create/get/page/update/deactivation.
-- Multi-product order create/get/page/filter/status transition.
-- Server-only `BigDecimal` totals and historical product/price snapshots.
-- Rejection of client-supplied totals, empty orders and inactive/missing products.
-- Consistent API errors and `X-Correlation-ID` generation/propagation.
-- OpenAPI configuration, versioned snapshot and Swagger UI path.
-- Dockerfile, Compose stack and reproducible HTTP flow.
-- README, architecture, editable/rendered diagram, security policy, changelog and MIT license.
-- GitHub Actions workflow that runs the verified Maven test build.
+Invalid HTTP values are rejected before service/persistence with `400 VALIDATION_ERROR` and a field-specific message. Defensive domain checks produce understandable `422` codes when DTO validation is bypassed:
 
-## Commands and actual results
+- `PRODUCT_PRICE_OUT_OF_RANGE`
+- `ORDER_ITEM_LIMIT_EXCEEDED`
+- `ORDER_ITEM_QUANTITY_OUT_OF_RANGE`
+- `ORDER_SUBTOTAL_LIMIT_EXCEEDED`
+- `ORDER_TOTAL_LIMIT_EXCEEDED`
 
-| Command/check | Actual result |
+Flyway V2 adds maximum-value constraints for product price, order-item quantity, unit price, subtotal and order total. It does not enlarge database precision. The 100-line limit remains an application/domain invariant because it spans multiple rows.
+
+### 2. Public OpenAPI YAML
+
+`SecurityConfig` now explicitly permits `/v3/api-docs.yaml`, matching the existing public `/v3/api-docs` and Swagger UI routes. A regression test verifies that the YAML route is not answered with `401`.
+
+### 3. README test count
+
+The incorrect baseline statement of 15 tests was corrected to the independently verified 16. Because this remediation adds eight regression tests, the current source inventory is documented separately as 24 test methods without claiming that they passed in this workspace.
+
+### 4. Explicit local profile
+
+`spring.profiles.default: local` was removed. Local ADMIN properties moved to `application-local.yml`. `LocalAdminInitializer` remains protected by `@Profile("local")`, and Compose continues to set `SPRING_PROFILES_ACTIVE=local` explicitly.
+
+### 5. Unexpected-exception logging
+
+`GlobalExceptionHandler` now logs the correlation ID, `request.getRequestURI()` path and complete exception at error level. It does not read or log request bodies, passwords, authorization headers, complete JWTs or secrets. The HTTP response remains neutral (`500 INTERNAL_ERROR`) and contains no exception message or stack trace.
+
+### 6. Deferred N+1 optimization
+
+No order query was changed. The possible N+1 behavior while mapping paginated orders is documented in `README.md` and `docs/architecture.md` as a future measured optimization after the MVP.
+
+## Tests added
+
+| Test method | Coverage |
 | --- | --- |
-| System `java -version` | Java 17.0.19; insufficient for this project. |
-| System `mvn -version` | Maven was not installed. |
-| System `docker --version` | Docker CLI/Engine was not installed/available. |
-| Local Temurin `java -version` | Java 21.0.11 LTS installed under ignored `.tools/`. |
-| Local Maven `mvn -version` | Maven 3.9.11 installed under ignored `.tools/`. |
-| `./mvnw … compile` | `BUILD SUCCESS`; sources compiled with `release 21`. |
-| `./mvnw … clean test` | Success: 16 tests, 0 failures, 0 errors, 0 skipped. |
-| `./mvnw … clean package` | Success; executable `cham-orders-api-0.1.0-SNAPSHOT.jar` produced. |
-| Compose v2.38.2 `config --quiet` | Success with synthetic environment values. |
-| Compose v2.38.2 `build` | Failed before build: access to `/var/run/docker.sock` is not permitted. |
-| Compose `up -d` | Not run because Docker Engine is unavailable. |
-| PostgreSQL HTTP smoke flow | Not run because the stack cannot start. |
-| YAML parsing | `compose.yaml`, application config, OpenAPI and CI workflow parsed successfully. |
-| Sensitive-pattern scan | No private-key, common cloud-token or common VCS-token pattern found. |
-| Client/confidentiality scan | No Uniandes, Universidad de los Andes, Banner, CloudHub, Monitorías or PhiDimensions identifier found. |
-| Scope scan | No Lombok, Kafka, Redis or Kubernetes implementation dependency found. |
-| Monetary type scan | No `double` or `float` declaration found in main Java source. |
+| `acceptsMaximumProductPriceQuantityAndOrderLineCount` | Valid HTTP request boundaries. |
+| `rejectsProductPricesAboveTheMaximum` | Create/update product DTO invalid price. |
+| `rejectsQuantityAndOrderLineCountAboveTheirMaximums` | Invalid quantity and 101 lines. |
+| `acceptsTheoreticalMaximumTotalWithinNumeric19Scale2` | Exact maximum total, precision and scale. |
+| `rejectsInvalidMonetaryAndOrderBoundariesBeforePersistence` | Domain price, quantity and line-count errors. |
+| `rejectsMoreThanOneHundredItemsBeforeRepositoryAccess` | Service rejects before any repository interaction. |
+| `rejectsProductPriceAboveMaximumWithSpecificValidationError` | HTTP `400 VALIDATION_ERROR` with `fieldErrors.price`. |
+| `permitsYamlOpenApiRouteWithoutAuthentication` | `/v3/api-docs.yaml` is not blocked with `401`. |
 
-The Maven commands used an ignored workspace-only settings file to redirect the read-only global Maven cache and trust the workspace proxy. A normal clone uses the documented commands without this local settings file.
+## Commands executed and actual results
 
-## Test inventory
+| Command | Actual result |
+| --- | --- |
+| `./mvnw --batch-mode clean test` | **Failed before Maven execution.** The wrapper could not create `/root/.m2` because it is read-only. |
+| `MAVEN_USER_HOME=/tmp/cham-orders-maven MAVEN_OPTS=-Dmaven.repo.local=/tmp/cham-orders-m2 ./mvnw --batch-mode clean test` | **Failed during project resolution.** DNS could not resolve `repo.maven.apache.org`; no tests ran. |
+| `./mvnw --batch-mode clean package` | **Failed before Maven execution.** The wrapper could not create `/root/.m2` because it is read-only. |
+| `MAVEN_USER_HOME=/tmp/cham-orders-maven MAVEN_OPTS=-Dmaven.repo.local=/tmp/cham-orders-m2 ./mvnw --batch-mode clean package` | **Failed during project resolution.** DNS could not resolve `repo.maven.apache.org`; no compilation or package build ran. |
+| `docker --version` | **Failed:** `docker: command not found`. |
+| YAML parsing for application, profile, test, Compose, OpenAPI and CI files | **Passed.** |
+| `pom.xml` XML parsing | **Passed.** |
+| Decimal boundary calculation | **Passed:** maximum total is `99999999999999000.00`, below `NUMERIC(19,2)`. |
+| Static OpenAPI assertions | **Passed:** price maximum, quantity maximum and `maxItems` match source rules. |
+| Source inventory scan | **Passed:** 24 `@Test` methods; no `.env`, `target` or `.git`. |
+| Default-profile scan | **Passed:** no `spring.profiles.default` or `default: local`. |
+| Common private-key/cloud/VCS token pattern scan | **Passed:** no match. |
 
-| Area | Tests | Result |
-| --- | ---: | --- |
-| HTTP/security/correlation | 6 | Passed |
-| Authentication service | 2 | Passed |
-| Order application rules | 5 | Passed |
-| Order monetary domain | 1 | Passed |
-| Request validation | 2 | Passed |
-| **Total** | **16** | **Passed** |
+## Docker and smoke-test result
+
+Docker was not available. Therefore these commands were **not executed**:
+
+```bash
+docker compose config
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+The requested smoke flow was also **not executed**: login, customer creation, two product creations, order creation/total verification, order query, confirmation, invalid transition, pagination, role checks and monetary-limit checks all require a running API and PostgreSQL. `http/requests.http` now contains that reproducible sequence for execution on a Docker-capable host.
 
 ## Acceptance matrix
 
 | Criterion | Status | Evidence / remaining work |
 | --- | --- | --- |
-| Java 21 clean build | Cumplido | Wrapper build and executable JAR succeeded. |
-| Critical automated tests pass | Cumplido | 16/16 passing. |
-| No secrets or real client data | Cumplido | Placeholder configuration and scans completed. |
-| Feature-first modular monolith | Cumplido | Modules under `auth`, `user`, `customer`, `product`, `order`, `shared`. |
-| Authentication implementation | Cumplido | Valid/invalid login tests and JWT/BCrypt implementation. |
-| Authorization by role | Cumplido | Allowed, denied and unauthenticated MockMvc tests. |
-| Customer operations implemented | Cumplido | Controller/service/repository and validation present. |
-| Product operations implemented | Cumplido | Controller/service/repository and role policy present. |
-| Multi-item order and server total | Cumplido | Domain/application/HTTP tests pass; client total is rejected. |
-| Valid/invalid state transition | Cumplido | Terminal transition test passes. |
-| Pagination and status/customer filters | Cumplido | API and repository query implemented; database execution pending. |
-| Consistent error/correlation contract | Cumplido | MockMvc coverage for 400/401/403 and correlation propagation. |
-| Flyway/JPA persistence | No verificado | Schema and mappings compile; real PostgreSQL startup was unavailable. |
-| OpenAPI/Swagger runtime | No verificado | Configuration and snapshot exist; live endpoint could not start. |
-| Docker Compose syntax | Cumplido | Official Compose v2.38.2 config check passed. |
-| Docker image build | No verificado | Docker daemon socket is inaccessible. |
-| API + PostgreSQL startup | No verificado | Docker daemon is unavailable. |
-| End-to-end smoke flow | No verificado | Requires running API and PostgreSQL. |
-| Clone-clean reproducibility | No verificado | README is complete, but a separate clean-clone Docker run was impossible. |
-| Stable release/tag | No cumplido | No commit, tag, release or remote push was created. |
+| Maximum price `999999999999.99` in create/update requests | Implemented; runtime not verified | DTO annotations, domain invariant, OpenAPI and tests present. Run Maven suite. |
+| Quantity maximum `1000` | Implemented; runtime not verified | DTO/domain/DB constraint and tests present. Run Maven/PostgreSQL flow. |
+| Maximum 100 order lines | Implemented; runtime not verified | DTO, service and aggregate checks plus tests present. |
+| Maximum total fits `NUMERIC(19,2)` | Statically verified | Exact Decimal calculation and domain test source prove `99999999999999000.00`. |
+| Invalid values rejected before PostgreSQL with specific 4xx | Implemented; runtime not verified | `400 VALIDATION_ERROR` at HTTP boundary; specific `422` domain codes. Run MockMvc/runtime tests. |
+| Flyway V2 defense-in-depth constraints | Implemented; database not verified | SQL parses by inspection; execute against PostgreSQL 17. |
+| Public `/v3/api-docs.yaml` | Implemented; runtime not verified | Explicit permit matcher and regression test source. Run application and request endpoint. |
+| README baseline count corrected | Met | Baseline states 16; current source inventory states 24 without false pass claim. |
+| No implicit local default profile | Statically verified | Configuration parse and scan passed; Compose explicitly uses `local`. |
+| Unexpected exception diagnostic logging | Implemented; runtime not verified | Correlation ID, URI path and throwable are logged; neutral response retained. |
+| Sensitive values not logged by handler | Met by code inspection | Handler reads only correlation attribute, URI path and exception; no headers/bodies. |
+| N+1 not optimized and documented | Met | No repository/query change; README and architecture list it as future work. |
+| `clean test` passes | Not verified | Maven dependency resolution was blocked by DNS. |
+| `clean package` passes | Not verified | Maven dependency resolution was blocked by DNS. |
+| Docker Compose stack passes | Not verified | Docker CLI/daemon unavailable. |
+| Complete HTTP smoke test passes | Not verified | Requires running Compose stack. |
+| Clean source ZIP | Prepared | Packaging excludes `.env`, secrets, `target` and `.git`; archive inspection is performed before delivery. |
+| Released state | Not met by design | No release/tag/public deployment requested or created. |
 
-## Reviewed sensitive areas
+## Pending findings and next verification
 
-- No `.env` runtime file exists in the repository.
-- `.env.example` contains placeholders only.
-- The test JWT value is explicitly test-only and cannot configure the normal application.
-- Passwords are encoded before persistence.
-- JWTs, passwords and secrets are not logged.
-- Error responses do not expose stack traces, SQL or internal exception messages.
-- Only synthetic `.test` identities and generic portfolio data are used.
-
-## Important technical decisions
-
-- Modular monolith instead of microservices.
-- DTO records separated from JPA entities.
-- Flyway as the only schema owner and Hibernate `validate` mode.
-- Stateless JWT access token without refresh token.
-- Explicit deactivation rather than generic soft delete.
-- `OrderItem` snapshots SKU, name and price at order creation.
-- Transactions around order creation and state change.
-- H2 was not used; unavailable PostgreSQL verification is reported honestly.
-
-## Blocking item and strictly necessary next step
-
-Run the following on a host with Docker Engine and Docker Compose v2:
+On a connected machine with Java 21 and Docker Engine, run exactly:
 
 ```bash
+./mvnw --batch-mode clean test
+./mvnw --batch-mode clean package
 cp .env.example .env
 # Replace every placeholder in .env.
 docker compose config
@@ -165,5 +185,4 @@ docker compose up -d
 docker compose ps
 ```
 
-Then execute [../http/requests.http](../http/requests.http) in order and record the real responses. If startup, Flyway, Swagger and every smoke step pass, validate from a clean clone, commit the repository and evaluate `Release candidate`. A public `Released` state still requires a stable `main`, changelog update and tagged public release.
-
+Then execute `http/requests.http` in order, confirm Flyway V2 applied, and record the real responses. If all commands and smoke checks pass, the appropriate next state is **Release candidate**. Until then, the recommended and delivered state is **In progress**.

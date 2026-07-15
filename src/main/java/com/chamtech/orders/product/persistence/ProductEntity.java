@@ -1,5 +1,7 @@
 package com.chamtech.orders.product.persistence;
 
+import com.chamtech.orders.shared.domain.MonetaryLimits;
+import com.chamtech.orders.shared.error.BusinessRuleException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -78,7 +80,23 @@ public class ProductEntity {
     }
 
     private static BigDecimal money(BigDecimal value) {
-        return value.setScale(2, RoundingMode.HALF_UP);
+        if (value == null
+                || value.compareTo(MonetaryLimits.MIN_PRODUCT_PRICE) < 0
+                || value.compareTo(MonetaryLimits.MAX_PRODUCT_PRICE) > 0) {
+            throw invalidPrice();
+        }
+        try {
+            return value.setScale(2, RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException exception) {
+            throw invalidPrice();
+        }
+    }
+
+    private static BusinessRuleException invalidPrice() {
+        return new BusinessRuleException(
+                "PRODUCT_PRICE_OUT_OF_RANGE",
+                "Product price must be between 0.01 and 999999999999.99 with at most two decimal places"
+        );
     }
 
     public UUID getId() {
@@ -113,4 +131,3 @@ public class ProductEntity {
         return updatedAt;
     }
 }
-

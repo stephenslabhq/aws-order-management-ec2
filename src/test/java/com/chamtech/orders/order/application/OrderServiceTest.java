@@ -26,11 +26,13 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -96,6 +98,22 @@ class OrderServiceTest {
     }
 
     @Test
+    void rejectsMoreThanOneHundredItemsBeforeRepositoryAccess() {
+        List<OrderItemRequest> items = IntStream.range(0, 101)
+                .mapToObj(index -> new OrderItemRequest(UUID.randomUUID(), 1))
+                .toList();
+
+        assertThatThrownBy(() -> orderService.create(
+                new CreateOrderRequest(UUID.randomUUID(), items),
+                "operator"
+        )).isInstanceOfSatisfying(BusinessRuleException.class, exception ->
+                assertThat(exception.getCode()).isEqualTo("ORDER_ITEM_LIMIT_EXCEEDED")
+        );
+        verify(orderRepository, never()).save(org.mockito.ArgumentMatchers.any());
+        verifyNoInteractions(customerRepository, productRepository, userRepository);
+    }
+
+    @Test
     void rejectsUnknownProduct() {
         UUID customerId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
@@ -152,4 +170,3 @@ class OrderServiceTest {
         return new UserEntity("operator", "encoded", UserRole.OPERATOR);
     }
 }
-

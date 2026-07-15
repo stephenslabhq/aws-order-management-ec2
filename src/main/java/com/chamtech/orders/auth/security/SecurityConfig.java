@@ -38,6 +38,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/v3/api-docs/**",
+                                "/v3/api-docs.yaml",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**"
                         ).permitAll()
@@ -87,4 +88,3 @@ public class SecurityConfig {
         return registration;
     }
 }
-

@@ -1,8 +1,6 @@
 spring:
   application:
     name: cham-orders-api
-  profiles:
-    default: local
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/cham_orders}
     username: ${DB_USERNAME:cham_orders}
@@ -41,6 +39,3 @@ app:
   security:
     jwt-secret: ${JWT_SECRET}
     access-token-expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}
-  local-admin:
-    username: ${LOCAL_ADMIN_USERNAME:admin}
-    password: ${LOCAL_ADMIN_PASSWORD}

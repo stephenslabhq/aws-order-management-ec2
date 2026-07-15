@@ -1,5 +1,7 @@
 package com.chamtech.orders.product.api;
 
+import com.chamtech.orders.shared.domain.MonetaryLimits;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -18,8 +20,15 @@ public record UpdateProductRequest(
 
         @NotNull(message = "price is required")
         @DecimalMin(value = "0.01", message = "price must be greater than zero")
-        @Digits(integer = 17, fraction = 2, message = "price must contain at most two decimal places")
+        @DecimalMax(
+                value = MonetaryLimits.MAX_PRODUCT_PRICE_VALUE,
+                message = "price must not exceed 999999999999.99"
+        )
+        @Digits(
+                integer = MonetaryLimits.MAX_PRODUCT_PRICE_INTEGER_DIGITS,
+                fraction = 2,
+                message = "price must contain at most 12 integer digits and two decimal places"
+        )
         BigDecimal price
 ) {
 }
-

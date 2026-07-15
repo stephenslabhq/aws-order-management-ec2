@@ -1,6 +1,8 @@
 @baseUrl = http://localhost:8080
 @localAdminUsername = admin
 @localAdminPassword = {{$dotenv LOCAL_ADMIN_PASSWORD}}
+@localOperatorUsername = operator-smoke
+@localOperatorPassword = {{$dotenv LOCAL_OPERATOR_PASSWORD}}
 @correlationId = chamtech-http-demo-001
 
 ### Login with the synthetic local ADMIN
@@ -12,6 +14,30 @@ X-Correlation-ID: {{correlationId}}
 {
   "username": "{{localAdminUsername}}",
   "password": "{{localAdminPassword}}"
+}
+
+### Create a synthetic OPERATOR for role checks
+# @name createOperator
+POST {{baseUrl}}/api/v1/users
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "username": "{{localOperatorUsername}}",
+  "password": "{{localOperatorPassword}}",
+  "role": "OPERATOR"
+}
+
+### Login as OPERATOR
+# @name operatorLogin
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "username": "{{localOperatorUsername}}",
+  "password": "{{localOperatorPassword}}"
 }
 
 ### Create a synthetic customer
@@ -27,8 +53,8 @@ X-Correlation-ID: {{correlationId}}
   "phone": "+57 300 000 0001"
 }
 
-### Create a synthetic product
-# @name createProduct
+### Create the first synthetic product
+# @name createFirstProduct
 POST {{baseUrl}}/api/v1/products
 Authorization: Bearer {{login.response.body.$.accessToken}}
 Content-Type: application/json
@@ -39,6 +65,20 @@ X-Correlation-ID: {{correlationId}}
   "name": "Synthetic Notebook",
   "description": "Portfolio demonstration product",
   "price": 24.90
+}
+
+### Create the second synthetic product
+# @name createSecondProduct
+POST {{baseUrl}}/api/v1/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "sku": "SYN-PEN-01",
+  "name": "Synthetic Pen",
+  "description": "Second portfolio demonstration product",
+  "price": 3.35
 }
 
 ### Create an order; total is intentionally omitted and calculated by the server
@@ -52,11 +92,17 @@ X-Correlation-ID: {{correlationId}}
   "customerId": "{{createCustomer.response.body.$.id}}",
   "items": [
     {
-      "productId": "{{createProduct.response.body.$.id}}",
+      "productId": "{{createFirstProduct.response.body.$.id}}",
       "quantity": 2
+    },
+    {
+      "productId": "{{createSecondProduct.response.body.$.id}}",
+      "quantity": 3
     }
   ]
 }
+
+# Expected server total: 24.90 * 2 + 3.35 * 3 = 59.85
 
 ### Get the created order
 GET {{baseUrl}}/api/v1/orders/{{createOrder.response.body.$.id}}
@@ -88,3 +134,70 @@ GET {{baseUrl}}/api/v1/orders?page=0&size=20&status=CONFIRMED&customerId={{creat
 Authorization: Bearer {{login.response.body.$.accessToken}}
 X-Correlation-ID: {{correlationId}}
 
+### OPERATOR can read products: expected 200
+GET {{baseUrl}}/api/v1/products?page=0&size=20
+Authorization: Bearer {{operatorLogin.response.body.$.accessToken}}
+X-Correlation-ID: {{correlationId}}
+
+### OPERATOR cannot create products: expected 403
+POST {{baseUrl}}/api/v1/products
+Authorization: Bearer {{operatorLogin.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "sku": "ROLE-DENIED-01",
+  "name": "Must Not Be Created",
+  "price": 1.00
+}
+
+### OPERATOR cannot list users: expected 403
+GET {{baseUrl}}/api/v1/users
+Authorization: Bearer {{operatorLogin.response.body.$.accessToken}}
+X-Correlation-ID: {{correlationId}}
+
+### ADMIN can list users: expected 200
+GET {{baseUrl}}/api/v1/users
+Authorization: Bearer {{login.response.body.$.accessToken}}
+X-Correlation-ID: {{correlationId}}
+
+### Maximum valid product price: expected 201
+# @name createMaximumPriceProduct
+POST {{baseUrl}}/api/v1/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "sku": "MAX-PRICE-01",
+  "name": "Maximum Price Product",
+  "price": 999999999999.99
+}
+
+### Price above maximum: expected 400 VALIDATION_ERROR
+POST {{baseUrl}}/api/v1/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "sku": "OVER-PRICE-01",
+  "name": "Excessive Price Product",
+  "price": 1000000000000.00
+}
+
+### Quantity above maximum: expected 400 VALIDATION_ERROR
+POST {{baseUrl}}/api/v1/orders
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "items": [
+    {
+      "productId": "{{createMaximumPriceProduct.response.body.$.id}}",
+      "quantity": 1001
+    }
+  ]
+}
