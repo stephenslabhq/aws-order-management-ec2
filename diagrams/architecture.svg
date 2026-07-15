@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620" role="img" aria-labelledby="title desc">
+  <title id="title">Cham Orders API architecture</title>
+  <desc id="desc">An API client calls Spring Web and Security, which invokes feature modules and Spring Data JPA backed by PostgreSQL. Flyway manages the PostgreSQL schema.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/>
+    </marker>
+    <style>
+      .box { fill: #f8fafc; stroke: #334155; stroke-width: 2; rx: 14; }
+      .accent { fill: #e0f2fe; stroke: #0369a1; stroke-width: 2; rx: 14; }
+      .db { fill: #ecfdf5; stroke: #047857; stroke-width: 2; }
+      .text { font: 600 20px system-ui, sans-serif; fill: #0f172a; text-anchor: middle; dominant-baseline: middle; }
+      .sub { font: 15px system-ui, sans-serif; fill: #475569; text-anchor: middle; }
+      .line { stroke: #334155; stroke-width: 2.5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="900" height="620" fill="#ffffff"/>
+  <text x="450" y="38" class="text">Cham Orders API — Modular Monolith</text>
+
+  <rect x="320" y="70" width="260" height="72" class="box"/>
+  <text x="450" y="106" class="text">API client</text>
+
+  <line x1="450" y1="142" x2="450" y2="184" class="line"/>
+  <rect x="285" y="185" width="330" height="80" class="accent"/>
+  <text x="450" y="216" class="text">Spring Web + Security</text>
+  <text x="450" y="247" class="sub">JWT · roles · validation · correlation</text>
+
+  <line x1="450" y1="265" x2="450" y2="307" class="line"/>
+  <rect x="205" y="308" width="490" height="88" class="box"/>
+  <text x="450" y="338" class="text">Feature modules</text>
+  <text x="450" y="373" class="sub">auth · user · customer · product · order · shared</text>
+
+  <line x1="450" y1="396" x2="450" y2="438" class="line"/>
+  <rect x="315" y="439" width="270" height="70" class="box"/>
+  <text x="450" y="474" class="text">Spring Data JPA</text>
+
+  <line x1="450" y1="509" x2="450" y2="545" class="line"/>
+  <ellipse cx="450" cy="562" rx="135" ry="42" class="db"/>
+  <text x="450" y="562" class="text">PostgreSQL</text>
+
+  <rect x="70" y="455" width="185" height="70" class="accent"/>
+  <text x="162" y="490" class="text">Flyway</text>
+  <line x1="255" y1="490" x2="339" y2="543" class="line"/>
+</svg>
+

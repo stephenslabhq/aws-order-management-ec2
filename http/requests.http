@@ -1,0 +1,90 @@
+@baseUrl = http://localhost:8080
+@localAdminUsername = admin
+@localAdminPassword = {{$dotenv LOCAL_ADMIN_PASSWORD}}
+@correlationId = chamtech-http-demo-001
+
+### Login with the synthetic local ADMIN
+# @name login
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "username": "{{localAdminUsername}}",
+  "password": "{{localAdminPassword}}"
+}
+
+### Create a synthetic customer
+# @name createCustomer
+POST {{baseUrl}}/api/v1/customers
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "name": "Aurora Example",
+  "email": "aurora@example.test",
+  "phone": "+57 300 000 0001"
+}
+
+### Create a synthetic product
+# @name createProduct
+POST {{baseUrl}}/api/v1/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "sku": "SYN-NOTEBOOK-01",
+  "name": "Synthetic Notebook",
+  "description": "Portfolio demonstration product",
+  "price": 24.90
+}
+
+### Create an order; total is intentionally omitted and calculated by the server
+# @name createOrder
+POST {{baseUrl}}/api/v1/orders
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "customerId": "{{createCustomer.response.body.$.id}}",
+  "items": [
+    {
+      "productId": "{{createProduct.response.body.$.id}}",
+      "quantity": 2
+    }
+  ]
+}
+
+### Get the created order
+GET {{baseUrl}}/api/v1/orders/{{createOrder.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.accessToken}}
+X-Correlation-ID: {{correlationId}}
+
+### Confirm the order
+PATCH {{baseUrl}}/api/v1/orders/{{createOrder.response.body.$.id}}/status
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "status": "CONFIRMED"
+}
+
+### Invalid transition: CONFIRMED is terminal and must return 422
+PATCH {{baseUrl}}/api/v1/orders/{{createOrder.response.body.$.id}}/status
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{
+  "status": "CANCELLED"
+}
+
+### Paginated and filtered order query
+GET {{baseUrl}}/api/v1/orders?page=0&size=20&status=CONFIRMED&customerId={{createCustomer.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.accessToken}}
+X-Correlation-ID: {{correlationId}}
+

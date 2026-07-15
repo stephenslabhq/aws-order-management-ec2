@@ -1,0 +1,7 @@
+flowchart TB
+    Client["API client"] --> Web["Spring Web + Security"]
+    Web --> Modules["Feature modules"]
+    Modules --> JPA["Spring Data JPA"]
+    JPA --> PostgreSQL[("PostgreSQL")]
+    Flyway["Flyway migrations"] --> PostgreSQL
+
