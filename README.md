@@ -6,7 +6,7 @@ ChamTech is not a company or a commercial product. All names, identifiers and da
 
 ## Project status
 
-**In progress — audit remediation applied, verification pending.** The independent audit verified 16 tests in the source baseline. This remediation adds eight monetary-limit and security tests, for 24 test methods in the current source. Maven dependency resolution and Docker were unavailable in the remediation workspace, so the corrected suite, package and PostgreSQL-backed smoke flow must be rerun on a connected host before considering `Release candidate`. This version is not `Released`.
+**Release candidate — final hardening verified locally.** The final Windows verification ran with Java 21, Maven Wrapper, 38 passing tests, a successful clean package, Docker Desktop, PostgreSQL 17.10, Flyway V1/V2, OpenAPI JSON/YAML returning 200, Swagger UI and the complete release-candidate smoke test. Runtime checks confirmed `404 ROUTE_NOT_FOUND`, `405 METHOD_NOT_ALLOWED` and `415 UNSUPPORTED_MEDIA_TYPE`. This version is not yet a published release.
 
 ## What the MVP implements
 
@@ -97,7 +97,7 @@ cp .env.example .env
 | `LOCAL_OPERATOR_PASSWORD` | HTTP smoke file | Synthetic OPERATOR password used only by `http/requests.http`. |
 | `SERVER_PORT` | No | Host/API port; defaults to `8080`. |
 
-`JWT_SECRET`, `DB_PASSWORD` and `LOCAL_ADMIN_PASSWORD` have no functional values in the repository. The application fails fast when required values are missing. Never commit `.env`.
+`JWT_SECRET`, `DB_PASSWORD`, `LOCAL_ADMIN_PASSWORD` and `LOCAL_OPERATOR_PASSWORD` have no functional values in the repository. Startup fails before application services are created when a required value is empty, blank, contains `replace-with`, or when the JWT secret is shorter than 32 UTF-8 bytes. Local ADMIN and OPERATOR smoke credentials are validated only when the `local` profile is active. Validation errors name the variable but never include its value. The controlled `test` profile supplies synthetic non-public values. Never commit `.env`.
 
 No Spring profile is active by default. The synthetic ADMIN initializer only exists in the `local` profile, which must be selected explicitly. Docker Compose already sets `SPRING_PROFILES_ACTIVE=local`.
 
@@ -136,10 +136,11 @@ Start PostgreSQL first, then export the required values. Example for Bash:
 ```bash
 export DB_URL='jdbc:postgresql://localhost:5432/cham_orders'
 export DB_USERNAME='cham_orders'
-export DB_PASSWORD='replace-locally'
-export JWT_SECRET='replace-with-at-least-32-random-characters'
 export LOCAL_ADMIN_USERNAME='admin'
-export LOCAL_ADMIN_PASSWORD='replace-locally'
+read -rsp 'DB_PASSWORD: ' DB_PASSWORD; echo; export DB_PASSWORD
+read -rsp 'JWT_SECRET (at least 32 UTF-8 bytes): ' JWT_SECRET; echo; export JWT_SECRET
+read -rsp 'LOCAL_ADMIN_PASSWORD: ' LOCAL_ADMIN_PASSWORD; echo; export LOCAL_ADMIN_PASSWORD
+read -rsp 'LOCAL_OPERATOR_PASSWORD: ' LOCAL_OPERATOR_PASSWORD; echo; export LOCAL_OPERATOR_PASSWORD
 export SPRING_PROFILES_ACTIVE='local'
 ./mvnw spring-boot:run
 ```
@@ -190,6 +191,14 @@ All business endpoints use `/api/v1`.
 
 ## Reproducible HTTP flow
 
+The executable release-candidate smoke test is [scripts/smoke-test.sh](scripts/smoke-test.sh). It requires Bash and `curl`, reads required values from environment variables first and then from `.env`, never prints passwords or complete JWTs, and exits non-zero on the first failed assertion:
+
+```bash
+./scripts/smoke-test.sh
+```
+
+It covers ADMIN/OPERATOR login and authorization, customer/products/order creation, total `59.85`, correlation propagation, historical snapshots after a product update, confirmation and invalid transition, pagination, monetary limits, and the expected `404`, `405` and `415` client errors.
+
 [http/requests.http](http/requests.http) contains an executable sequence:
 
 1. Login.
@@ -202,6 +211,7 @@ All business endpoints use `/api/v1`.
 8. Run a paginated filtered query.
 9. Verify ADMIN/OPERATOR permissions.
 10. Exercise valid and invalid monetary boundaries.
+11. Verify `404 ROUTE_NOT_FOUND`, `405 METHOD_NOT_ALLOWED` and `415 UNSUPPORTED_MEDIA_TYPE`.
 
 The file reads `LOCAL_ADMIN_PASSWORD` from `.env`; it does not embed credentials.
 
@@ -224,6 +234,14 @@ Error responses have one stable shape:
 
 Passwords, complete JWTs, secrets, request bodies, authorization headers, SQL details and stack traces are never returned to clients. Unexpected exceptions are logged server-side with the correlation ID, request path and complete exception for internal diagnosis; the handler does not log headers or request bodies.
 
+Expected routing and content-negotiation failures use the same `ApiError` contract:
+
+- Unknown authenticated route: `404 ROUTE_NOT_FOUND`.
+- Unsupported method on an existing route: `405 METHOD_NOT_ALLOWED`.
+- Unsupported request `Content-Type`: `415 UNSUPPORTED_MEDIA_TYPE`.
+
+These expected client errors are not logged as unexpected exceptions with stack traces.
+
 ## Tests
 
 Run the verified suite:
@@ -232,7 +250,7 @@ Run the verified suite:
 ./mvnw clean test
 ```
 
-The independent audit verified 16 tests in the source baseline. The corrected source now contains 24 test methods: the original 16 plus eight tests for valid/invalid price, quantity and line-count boundaries, the theoretical maximum total, service-layer rejection, the public OpenAPI YAML route and the HTTP validation error. Their latest execution status is recorded in [docs/verification-report.md](docs/verification-report.md).
+The pre-hardening project was verified with 24 passing tests. The final suite executes 38 test cases: the original coverage remains, the permissive OpenAPI assertion was replaced, and 14 cases now cover exact `404`/`405`/`415` contracts, real SpringDoc YAML generation/parsing, and fail-fast secret validation. The latest execution status is recorded in [docs/verification-report.md](docs/verification-report.md).
 
 The suite covers:
 
@@ -251,7 +269,9 @@ The suite covers:
 - Maximum valid and first invalid product prices.
 - Maximum valid and first invalid item quantities and order line counts.
 - The theoretical maximum order total in `NUMERIC(19,2)`.
-- Public access to `/v3/api-docs.yaml`.
+- Real `/v3/api-docs.yaml` response with HTTP 200, OpenAPI YAML media type, non-empty content and parsed `openapi`, `info` and `paths` keys.
+- Exact `404 ROUTE_NOT_FOUND`, `405 METHOD_NOT_ALLOWED` and `415 UNSUPPORTED_MEDIA_TYPE` responses with correlation IDs.
+- Empty, blank, public-placeholder and short secret rejection plus accepted controlled test/local values.
 
 The tests do not use H2. PostgreSQL/Testcontainers integration tests are intentionally deferred until Docker is available.
 
@@ -278,7 +298,7 @@ Therefore, the maximum subtotal is `999,999,999,999.99 × 1,000 = 999,999,999,99
 
 ## Known limitations
 
-- Docker build, Compose startup and the PostgreSQL-backed smoke test still require verification on a host with Docker Engine.
+- The final changed image and expanded smoke script were verified locally with Docker Desktop, PostgreSQL 17.10 and Flyway V1/V2. Remote CI and public deployment remain outside this Release Candidate verification.
 - There is no Testcontainers suite yet.
 - No public deployment is included.
 - JWT is a local MVP access token without refresh or revocation support.

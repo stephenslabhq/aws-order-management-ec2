@@ -575,6 +575,54 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
+    RouteNotFound:
+      description: No route exists for the requested path
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: ROUTE_NOT_FOUND
+            message: The requested route was not found
+            timestamp: '2026-07-14T20:00:00Z'
+            path: /api/v1/does-not-exist
+            correlationId: chamtech-demo-404
+            fieldErrors: {}
+    MethodNotAllowed:
+      description: The route exists but does not support the requested HTTP method
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: METHOD_NOT_ALLOWED
+            message: The HTTP method is not supported for this route
+            timestamp: '2026-07-14T20:00:00Z'
+            path: /api/v1/products
+            correlationId: chamtech-demo-405
+            fieldErrors: {}
+    UnsupportedMediaType:
+      description: The request Content-Type is not supported by the operation
+      headers:
+        X-Correlation-ID:
+          $ref: '#/components/headers/CorrelationId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: UNSUPPORTED_MEDIA_TYPE
+            message: The request Content-Type is not supported
+            timestamp: '2026-07-14T20:00:00Z'
+            path: /api/v1/products
+            correlationId: chamtech-demo-415
+            fieldErrors: {}
     Conflict:
       description: Request conflicts with existing data
       headers:
@@ -891,6 +939,7 @@ components:
       properties:
         code:
           type: string
+          description: Stable machine-readable error code, including ROUTE_NOT_FOUND, METHOD_NOT_ALLOWED or UNSUPPORTED_MEDIA_TYPE.
         message:
           type: string
         timestamp:

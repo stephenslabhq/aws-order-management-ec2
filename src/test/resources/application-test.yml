@@ -1,4 +1,6 @@
 spring:
+  datasource:
+    password: test-only-database-password
   flyway:
     enabled: false
   jpa:

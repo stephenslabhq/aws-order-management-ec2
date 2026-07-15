@@ -102,6 +102,27 @@ X-Correlation-ID: {{correlationId}}
   ]
 }
 
+### Unknown authenticated route: expected 404 ROUTE_NOT_FOUND
+GET {{baseUrl}}/api/v1/does-not-exist
+Authorization: Bearer {{operatorLogin.response.body.$.accessToken}}
+X-Correlation-ID: {{correlationId}}
+
+### Unsupported method on an existing route: expected 405 METHOD_NOT_ALLOWED
+PUT {{baseUrl}}/api/v1/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+X-Correlation-ID: {{correlationId}}
+
+{}
+
+### Unsupported request Content-Type: expected 415 UNSUPPORTED_MEDIA_TYPE
+POST {{baseUrl}}/api/v1/products
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: text/plain
+X-Correlation-ID: {{correlationId}}
+
+not-json
+
 # Expected server total: 24.90 * 2 + 3.35 * 3 = 59.85
 
 ### Get the created order

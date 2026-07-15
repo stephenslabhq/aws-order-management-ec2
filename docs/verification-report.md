@@ -1,188 +1,281 @@
-# Audit remediation verification report
+# Final hardening verification report
 
-**Date:** 14 July 2026
-**Input:** `cham-orders-api-source(3).zip`
-**Independent audit baseline:** 16 passing tests
-**Recommended state:** **In progress**
+**Date:** 14 July 2026 (America/Bogota)
+**Input:** `cham-orders-remediated-verified.zip`
+**Pre-hardening automated baseline:** 24 passing tests
+**Final automated result:** 38 passing tests
+**Recommended state:** **Release candidate**
 
 ## Outcome
 
-The six requested findings were addressed in source without adding functional scope or introducing new technologies. Monetary values are bounded at the HTTP, domain and database layers; the public OpenAPI YAML route is allowed; the implicit local profile was removed; unexpected errors are logged internally; documentation and smoke requests were updated; and the possible paginated-order N+1 behavior remains deliberately deferred.
+The requested source hardening is implemented without changing the domain, adding business endpoints or introducing application dependencies. Expected Spring MVC failures now use the shared `ApiError` contract with stable `404`, `405` and `415` codes; SpringDoc YAML is tested through its real registered endpoint; sensitive configuration is rejected before regular singleton/service creation; and an executable release-candidate smoke script is included.
 
-The corrected source contains 24 `@Test` methods: the 16-test audited baseline plus eight regression tests. This workspace could not resolve Maven dependencies from Maven Central, so neither the corrected test suite nor the package build is reported as passing. Docker is not installed, so Compose, PostgreSQL startup and the HTTP smoke flow were not executed. The project therefore remains **In progress**, not `Release candidate` and not `Released`.
+`clean test` and `clean package` both pass with Java 21 and 38 executed tests. The final Windows verification built and started the changed Docker image with PostgreSQL 17.10, confirmed Flyway V1/V2, returned HTTP 200 from the runtime OpenAPI JSON and YAML endpoints, exposed Swagger UI and completed `scripts/smoke-test.sh` with `ALL SMOKE CHECKS PASSED`. Runtime error checks returned `404 ROUTE_NOT_FOUND`, `405 METHOD_NOT_ALLOWED` and `415 UNSUPPORTED_MEDIA_TYPE`. The recommended state is **Release candidate**, not yet `Released`.
+
+## Known evidence from the previous Windows verification
+
+The project supplied for this hardening had already been executed and verified with:
+
+- Java 21.
+- Maven Wrapper.
+- 24 passing tests before final hardening.
+- Docker Desktop.
+- PostgreSQL 17.10 healthy.
+- Flyway V1 and V2 applied.
+- OpenAPI JSON returning HTTP 200.
+- OpenAPI YAML returning HTTP 200.
+- Swagger UI accessible.
+- Principal smoke flow passing: ADMIN login; OPERATOR creation/login; customer; two products; multi-item order; server total `59.85`; correlation propagation; historical name/price snapshots; confirmation; invalid terminal transition; pagination/filtering; role authorization; maximum price; price-over-limit rejection; and quantity `1001` rejection.
+
+This section records supplied prior evidence. It is not presented as a new execution in this workspace.
 
 ## Exact files changed
 
 ### Modified
 
-1. `.env.example`
-2. `CHANGELOG.md`
-3. `README.md`
-4. `docs/architecture.md`
-5. `docs/openapi.yaml`
-6. `docs/verification-report.md`
-7. `http/requests.http`
-8. `src/main/java/com/chamtech/orders/auth/security/SecurityConfig.java`
-9. `src/main/java/com/chamtech/orders/order/api/CreateOrderRequest.java`
-10. `src/main/java/com/chamtech/orders/order/api/OrderItemRequest.java`
-11. `src/main/java/com/chamtech/orders/order/application/OrderService.java`
-12. `src/main/java/com/chamtech/orders/order/persistence/OrderEntity.java`
-13. `src/main/java/com/chamtech/orders/order/persistence/OrderItemEntity.java`
-14. `src/main/java/com/chamtech/orders/product/api/CreateProductRequest.java`
-15. `src/main/java/com/chamtech/orders/product/api/UpdateProductRequest.java`
-16. `src/main/java/com/chamtech/orders/product/persistence/ProductEntity.java`
-17. `src/main/java/com/chamtech/orders/shared/error/GlobalExceptionHandler.java`
-18. `src/main/resources/application.yml`
-19. `src/test/java/com/chamtech/orders/api/ApiSecurityAndFlowMvcTest.java`
-20. `src/test/java/com/chamtech/orders/order/application/OrderServiceTest.java`
-21. `src/test/java/com/chamtech/orders/order/persistence/OrderEntityTest.java`
-22. `src/test/java/com/chamtech/orders/validation/RequestValidationTest.java`
+1. `CHANGELOG.md`
+2. `README.md`
+3. `compose.yaml`
+4. `docs/openapi.yaml`
+5. `docs/verification-report.md`
+6. `http/requests.http`
+7. `src/main/java/com/chamtech/orders/shared/error/GlobalExceptionHandler.java`
+8. `src/main/resources/application-local.yml`
+9. `src/main/resources/application.yml`
+10. `src/test/java/com/chamtech/orders/api/ApiSecurityAndFlowMvcTest.java`
+11. `src/test/resources/application-test.yml`
 
 ### Added
 
-23. `src/main/java/com/chamtech/orders/order/domain/OrderLimits.java`
-24. `src/main/java/com/chamtech/orders/shared/domain/MonetaryLimits.java`
-25. `src/main/resources/application-local.yml`
-26. `src/main/resources/db/migration/V2__add_monetary_limit_constraints.sql`
+12. `scripts/smoke-test.sh`
+13. `src/main/java/com/chamtech/orders/shared/config/SensitiveConfigurationValidator.java`
+14. `src/test/java/com/chamtech/orders/api/OpenApiYamlMvcTest.java`
+15. `src/test/java/com/chamtech/orders/shared/config/SensitiveConfigurationValidatorTest.java`
 
-No files were deleted.
+No project file was deleted. The former permissive YAML assertion was replaced by a stricter real-endpoint test rather than retained alongside it.
 
 ## Corrections
 
-### 1. Monetary overflow prevention
+### 1. Unknown route
 
-The following limits are now shared by request validation and defensive domain rules:
+`GlobalExceptionHandler` now handles Spring MVC's actual `NoResourceFoundException` as an expected client error:
 
-- Maximum product/unit price: `999999999999.99`.
-- Maximum quantity per order line: `1000`.
-- Maximum order lines: `100`.
+- HTTP `404 NOT_FOUND`.
+- Stable code `ROUTE_NOT_FOUND`.
+- Neutral message with no Java/internal detail.
+- Complete `ApiError`: `code`, `message`, `timestamp`, `path`, `correlationId`, `fieldErrors`.
+- Propagated `X-Correlation-ID` response header.
 
-Mathematical proof:
+The exception no longer reaches the unexpected-error branch and therefore is not logged there with a full stack trace.
 
-```text
-maximum subtotal = 999999999999.99 × 1000
-                 = 999999999999990.00
+### 2. Unsupported HTTP method
 
-maximum total    = 999999999999990.00 × 100
-                 = 99999999999999000.00
+`HttpRequestMethodNotSupportedException` now maps to:
 
-NUMERIC(19,2) maximum
-                 = 99999999999999999.99
+- HTTP `405 METHOD_NOT_ALLOWED`.
+- Code `METHOD_NOT_ALLOWED`.
+- The same `ApiError` and correlation contract.
 
-remaining margin = 999.99
-```
+### 3. Unsupported request Content-Type
 
-`CreateProductRequest` and `UpdateProductRequest` now use `@DecimalMax` and 12 integer digits. `CreateOrderRequest` uses `@Size(max = 100)`, while `OrderItemRequest` retains an explicit maximum of 1000 through a shared constant.
+`HttpMediaTypeNotSupportedException` now maps to:
 
-Invalid HTTP values are rejected before service/persistence with `400 VALIDATION_ERROR` and a field-specific message. Defensive domain checks produce understandable `422` codes when DTO validation is bypassed:
+- HTTP `415 UNSUPPORTED_MEDIA_TYPE`.
+- Code `UNSUPPORTED_MEDIA_TYPE`.
+- The same `ApiError` and correlation contract.
 
-- `PRODUCT_PRICE_OUT_OF_RANGE`
-- `ORDER_ITEM_LIMIT_EXCEEDED`
-- `ORDER_ITEM_QUANTITY_OUT_OF_RANGE`
-- `ORDER_SUBTOTAL_LIMIT_EXCEEDED`
-- `ORDER_TOTAL_LIMIT_EXCEEDED`
+### 4. Strict OpenAPI YAML test
 
-Flyway V2 adds maximum-value constraints for product price, order-item quantity, unit price, subtotal and order total. It does not enlarge database precision. The 100-line limit remains an application/domain invariant because it spans multiple rows.
+The old assertion only proved that `/v3/api-docs.yaml` was not `401`; in its sliced MVC context the actual result was `500 INTERNAL_ERROR` caused by an unregistered SpringDoc route. It was removed.
 
-### 2. Public OpenAPI YAML
+`OpenApiYamlMvcTest` starts the real application MVC/SpringDoc configuration while excluding only database/Flyway auto-configuration and replacing repository interfaces with test doubles. It requires:
 
-`SecurityConfig` now explicitly permits `/v3/api-docs.yaml`, matching the existing public `/v3/api-docs` and Swagger UI routes. A regression test verifies that the YAML route is not answered with `401`.
+- Exact HTTP 200.
+- Content type compatible with `application/vnd.oai.openapi` (SpringDoc's YAML media type).
+- Correlation-ID propagation.
+- Non-blank response body.
+- Successful YAML parsing.
+- Parsed `openapi`, `info` and non-empty `paths` values.
 
-### 3. README test count
+SpringDoc remains enabled.
 
-The incorrect baseline statement of 15 tests was corrected to the independently verified 16. Because this remediation adds eight regression tests, the current source inventory is documented separately as 24 test methods without claiming that they passed in this workspace.
+### 5. Fail-fast sensitive configuration
 
-### 4. Explicit local profile
+`SensitiveConfigurationValidator` is a highest-priority `BeanFactoryPostProcessor`, so it validates environment-backed properties before regular service/singleton creation. It never includes a value in its exception messages.
 
-`spring.profiles.default: local` was removed. Local ADMIN properties moved to `application-local.yml`. `LocalAdminInitializer` remains protected by `@Profile("local")`, and Compose continues to set `SPRING_PROFILES_ACTIVE=local` explicitly.
+Validated in every profile:
 
-### 5. Unexpected-exception logging
+- `JWT_SECRET`: non-empty, non-blank, no case-insensitive `replace-with` substring, minimum 32 UTF-8 bytes.
+- `DB_PASSWORD`: non-empty, non-blank, no case-insensitive `replace-with` substring.
 
-`GlobalExceptionHandler` now logs the correlation ID, `request.getRequestURI()` path and complete exception at error level. It does not read or log request bodies, passwords, authorization headers, complete JWTs or secrets. The HTTP response remains neutral (`500 INTERNAL_ERROR`) and contains no exception message or stack trace.
+Additionally validated when `local` is active:
 
-### 6. Deferred N+1 optimization
+- `LOCAL_ADMIN_PASSWORD`.
+- `LOCAL_OPERATOR_PASSWORD`.
 
-No order query was changed. The possible N+1 behavior while mapping paginated orders is documented in `README.md` and `docs/architecture.md` as a future measured optimization after the MVP.
+Compose now passes `LOCAL_OPERATOR_PASSWORD` to the API container. The `test` profile supplies controlled synthetic JWT/database values and is not blocked.
 
-## Tests added
+An actual packaged-JAR startup with all four public placeholders exited with code 1 at the validation phase and reported only `JWT_SECRET must not use a public placeholder`; none of the configured values appeared in the logs.
 
-| Test method | Coverage |
-| --- | --- |
-| `acceptsMaximumProductPriceQuantityAndOrderLineCount` | Valid HTTP request boundaries. |
-| `rejectsProductPricesAboveTheMaximum` | Create/update product DTO invalid price. |
-| `rejectsQuantityAndOrderLineCountAboveTheirMaximums` | Invalid quantity and 101 lines. |
-| `acceptsTheoreticalMaximumTotalWithinNumeric19Scale2` | Exact maximum total, precision and scale. |
-| `rejectsInvalidMonetaryAndOrderBoundariesBeforePersistence` | Domain price, quantity and line-count errors. |
-| `rejectsMoreThanOneHundredItemsBeforeRepositoryAccess` | Service rejects before any repository interaction. |
-| `rejectsProductPriceAboveMaximumWithSpecificValidationError` | HTTP `400 VALIDATION_ERROR` with `fieldErrors.price`. |
-| `permitsYamlOpenApiRouteWithoutAuthentication` | `/v3/api-docs.yaml` is not blocked with `401`. |
+### 6. Reproducible smoke test
 
-## Commands executed and actual results
+`scripts/smoke-test.sh`:
 
-| Command | Actual result |
-| --- | --- |
-| `./mvnw --batch-mode clean test` | **Failed before Maven execution.** The wrapper could not create `/root/.m2` because it is read-only. |
-| `MAVEN_USER_HOME=/tmp/cham-orders-maven MAVEN_OPTS=-Dmaven.repo.local=/tmp/cham-orders-m2 ./mvnw --batch-mode clean test` | **Failed during project resolution.** DNS could not resolve `repo.maven.apache.org`; no tests ran. |
-| `./mvnw --batch-mode clean package` | **Failed before Maven execution.** The wrapper could not create `/root/.m2` because it is read-only. |
-| `MAVEN_USER_HOME=/tmp/cham-orders-maven MAVEN_OPTS=-Dmaven.repo.local=/tmp/cham-orders-m2 ./mvnw --batch-mode clean package` | **Failed during project resolution.** DNS could not resolve `repo.maven.apache.org`; no compilation or package build ran. |
-| `docker --version` | **Failed:** `docker: command not found`. |
-| YAML parsing for application, profile, test, Compose, OpenAPI and CI files | **Passed.** |
-| `pom.xml` XML parsing | **Passed.** |
-| Decimal boundary calculation | **Passed:** maximum total is `99999999999999000.00`, below `NUMERIC(19,2)`. |
-| Static OpenAPI assertions | **Passed:** price maximum, quantity maximum and `maxItems` match source rules. |
-| Source inventory scan | **Passed:** 24 `@Test` methods; no `.env`, `target` or `.git`. |
-| Default-profile scan | **Passed:** no `spring.profiles.default` or `default: local`. |
-| Common private-key/cloud/VCS token pattern scan | **Passed:** no match. |
+- Has executable mode.
+- Uses Bash, `curl` and standard Unix utilities available in Git Bash/Linux; it does not require `jq`, Python or another JSON dependency.
+- Reads environment variables first and then an optional `.env` without executing the file as shell code.
+- Rejects missing/public local credential placeholders.
+- Does not print passwords or complete JWTs.
+- Uses unique synthetic identifiers so repeat runs do not collide.
+- Exits non-zero on request, status, correlation or body assertion failure.
+- Removes temporary response/header files on exit.
 
-## Docker and smoke-test result
+It covers every requested capability, including updating a product after order creation and then proving the stored order name/SKU/price snapshot remains unchanged.
 
-Docker was not available. Therefore these commands were **not executed**:
+### 7. Documentation and contract
 
-```bash
-docker compose config
-docker compose build
-docker compose up -d
-docker compose ps
-```
+- README now distinguishes previous infrastructure evidence from the final hardening execution.
+- Changelog records the final hardening and 38-test result.
+- Static OpenAPI adds reusable/examples for `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED` and `UNSUPPORTED_MEDIA_TYPE` using `ApiError`.
+- HTTP requests add explicit 404/405/415 cases.
 
-The requested smoke flow was also **not executed**: login, customer creation, two product creations, order creation/total verification, order query, confirmation, invalid transition, pagination, role checks and monetary-limit checks all require a running API and PostgreSQL. `http/requests.http` now contains that reproducible sequence for execution on a Docker-capable host.
+## Final test inventory
 
-## Acceptance matrix
+| Test class | Cases | Result | Coverage |
+| --- | ---: | --- | --- |
+| `ApiSecurityAndFlowMvcTest` | 10 | Passed | Security, role flow, validation, correlation, exact 404/405/415 `ApiError` contracts. |
+| `OpenApiYamlMvcTest` | 1 | Passed | Real SpringDoc YAML HTTP 200, content type, parsing and non-empty paths. |
+| `SensitiveConfigurationValidatorTest` | 11 | Passed | Empty/blank/placeholder/short rejection and accepted controlled test/local values. |
+| `RequestValidationTest` | 5 | Passed | DTO and monetary/order boundaries. |
+| `AuthServiceTest` | 2 | Passed | Valid and invalid authentication. |
+| `OrderEntityTest` | 3 | Passed | Exact totals, snapshots, limits. |
+| `OrderServiceTest` | 6 | Passed | Order creation/rules/repository interaction boundaries. |
+| **Total** | **38** | **38 passed** | **0 failures, 0 errors, 0 skipped.** |
 
-| Criterion | Status | Evidence / remaining work |
-| --- | --- | --- |
-| Maximum price `999999999999.99` in create/update requests | Implemented; runtime not verified | DTO annotations, domain invariant, OpenAPI and tests present. Run Maven suite. |
-| Quantity maximum `1000` | Implemented; runtime not verified | DTO/domain/DB constraint and tests present. Run Maven/PostgreSQL flow. |
-| Maximum 100 order lines | Implemented; runtime not verified | DTO, service and aggregate checks plus tests present. |
-| Maximum total fits `NUMERIC(19,2)` | Statically verified | Exact Decimal calculation and domain test source prove `99999999999999000.00`. |
-| Invalid values rejected before PostgreSQL with specific 4xx | Implemented; runtime not verified | `400 VALIDATION_ERROR` at HTTP boundary; specific `422` domain codes. Run MockMvc/runtime tests. |
-| Flyway V2 defense-in-depth constraints | Implemented; database not verified | SQL parses by inspection; execute against PostgreSQL 17. |
-| Public `/v3/api-docs.yaml` | Implemented; runtime not verified | Explicit permit matcher and regression test source. Run application and request endpoint. |
-| README baseline count corrected | Met | Baseline states 16; current source inventory states 24 without false pass claim. |
-| No implicit local default profile | Statically verified | Configuration parse and scan passed; Compose explicitly uses `local`. |
-| Unexpected exception diagnostic logging | Implemented; runtime not verified | Correlation ID, URI path and throwable are logged; neutral response retained. |
-| Sensitive values not logged by handler | Met by code inspection | Handler reads only correlation attribute, URI path and exception; no headers/bodies. |
-| N+1 not optimized and documented | Met | No repository/query change; README and architecture list it as future work. |
-| `clean test` passes | Not verified | Maven dependency resolution was blocked by DNS. |
-| `clean package` passes | Not verified | Maven dependency resolution was blocked by DNS. |
-| Docker Compose stack passes | Not verified | Docker CLI/daemon unavailable. |
-| Complete HTTP smoke test passes | Not verified | Requires running Compose stack. |
-| Clean source ZIP | Prepared | Packaging excludes `.env`, secrets, `target` and `.git`; archive inspection is performed before delivery. |
-| Released state | Not met by design | No release/tag/public deployment requested or created. |
+The 23 unaffected pre-hardening cases remain unchanged. The one permissive YAML test was intentionally replaced with the strict real-endpoint case. Fourteen additional executed cases cover routing/content negotiation and sensitive configuration, producing the final count of 38.
 
-## Pending findings and next verification
+## Commands actually executed
 
-On a connected machine with Java 21 and Docker Engine, run exactly:
+The final successful Maven commands were executed exactly as project commands, with `JAVA_HOME`, `PATH`, `MAVEN_USER_HOME` and `MAVEN_OPTS` set externally only to provide Java 21 and a writable workspace-local Maven cache in this sandbox:
 
 ```bash
 ./mvnw --batch-mode clean test
 ./mvnw --batch-mode clean package
-cp .env.example .env
-# Replace every placeholder in .env.
-docker compose config
-docker compose build
-docker compose up -d
-docker compose ps
 ```
 
-Then execute `http/requests.http` in order, confirm Flyway V2 applied, and record the real responses. If all commands and smoke checks pass, the appropriate next state is **Release candidate**. Until then, the recommended and delivered state is **In progress**.
+Additional executed checks:
+
+```bash
+java -version
+bash -n scripts/smoke-test.sh
+stat -c '%A %n' scripts/smoke-test.sh
+command -v docker
+docker version
+java -jar target/cham-orders-api-0.1.0-SNAPSHOT.jar --server.port=0
+```
+
+The packaged-JAR command was run with the `local` profile and the four documented public placeholder values to verify startup rejection; it intentionally exited 1.
+
+Before editing, `clean test` was also executed successfully against the supplied source and confirmed the 24-test baseline. Initial sandbox attempts without a writable Maven cache failed before project execution; these environment setup failures are not counted as project results.
+
+## Actual clean test result
+
+```text
+Tests run: 38, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+Total time: 6.490 s
+```
+
+Java used: OpenJDK 21.0.2.
+
+## Actual clean package result
+
+```text
+Tests run: 38, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+Total time: 7.655 s
+```
+
+The repackaged artifact was created as `target/cham-orders-api-0.1.0-SNAPSHOT.jar`. `target` is excluded from the delivered source ZIP.
+
+## Actual 404, 405 and 415 results
+
+The final HTTP-layer MockMvc execution returned:
+
+| Request | Actual status | Actual code | Correlation |
+| --- | ---: | --- | --- |
+| Authenticated `GET /api/v1/does-not-exist` | 404 | `ROUTE_NOT_FOUND` | Header and `ApiError.correlationId` matched. |
+| Authenticated `PUT /api/v1/products` | 405 | `METHOD_NOT_ALLOWED` | Header and `ApiError.correlationId` matched. |
+| Authenticated `POST /api/v1/products` with `text/plain` | 415 | `UNSUPPORTED_MEDIA_TYPE` | Header and `ApiError.correlationId` matched. |
+
+Each response also contained `message`, `timestamp`, `path` and `fieldErrors`. These results were covered by Spring MVC/MockMvc tests and confirmed again through the final Docker-backed smoke test.
+
+## Docker, PostgreSQL, Flyway, OpenAPI and smoke results
+
+### Final Windows Docker verification
+
+The final changed source was verified locally on Windows with Docker Desktop:
+
+- Docker Compose configuration validation: **Passed**.
+- Changed API image build: **Passed**.
+- PostgreSQL image: `postgres:17-alpine`.
+- PostgreSQL version: **17.10**.
+- PostgreSQL health check: **Healthy**.
+- Flyway validation: **2 migrations validated**.
+- Flyway migration V1: **Applied successfully**.
+- Flyway migration V2: **Applied successfully**.
+- Spring Boot application startup: **Passed**.
+- Runtime OpenAPI JSON: **HTTP 200**.
+- Runtime OpenAPI YAML: **HTTP 200**.
+- Swagger UI: **Accessible**.
+- `scripts/smoke-test.sh`: **Passed with `ALL SMOKE CHECKS PASSED`**.
+- Unknown route: **HTTP 404 / `ROUTE_NOT_FOUND`**.
+- Unsupported HTTP method: **HTTP 405 / `METHOD_NOT_ALLOWED`**.
+- Unsupported Content-Type: **HTTP 415 / `UNSUPPORTED_MEDIA_TYPE`**.
+
+The Docker-backed smoke test also confirmed authentication, authorization, customer and product creation, multi-item order creation, server total `59.85`, correlation propagation, historical snapshots, state transitions, pagination and monetary boundaries.
+
+## Secret review
+
+- No real secret was added.
+- Public placeholders remain only as intentionally invalid examples in `.env.example` and tests/documentation.
+- Missing/blank/placeholder values are rejected without echoing their contents.
+- JWT minimum length is checked before `JwtService` construction.
+- Local ADMIN/OPERATOR values are required only with the `local` profile.
+- Test values are synthetic and controlled.
+- Smoke output contains status/check names only; it never prints credential values or complete access tokens.
+- `.env`, `target`, `.git` and PostgreSQL data are excluded from the source ZIP.
+
+## Acceptance matrix
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| Unknown authenticated route returns 404 | Passed in final automated suite | `ROUTE_NOT_FOUND`, complete `ApiError`, matching correlation header/body. |
+| Wrong method returns 405 | Passed in final automated suite | `METHOD_NOT_ALLOWED`, complete `ApiError`, matching correlation header/body. |
+| Unsupported Content-Type returns 415 | Passed in final automated suite | `UNSUPPORTED_MEDIA_TYPE`, complete `ApiError`, matching correlation header/body. |
+| Expected client errors avoid unexpected stack-trace logging | Passed by code path and test logs | Dedicated handlers precede catch-all; no unexpected-error log for the three tests. |
+| Unexpected exceptions retain internal diagnostics | Passed by code inspection/regression | Catch-all still logs correlation ID, path and throwable; response remains neutral. |
+| Real OpenAPI YAML returns 200 | Passed | Full MVC/SpringDoc test, exact 200. |
+| OpenAPI YAML media type and content valid | Passed | Compatible media type, SnakeYAML parse, non-empty paths. |
+| Unsafe placeholders/blank values rejected | Passed | 9 negative validator executions plus packaged-JAR rejection. |
+| Valid controlled test/local values accepted | Passed | 2 positive context executions. |
+| Smoke script complete, safe and executable | Implemented/static verification passed | All requested steps present; Bash syntax passed; executable mode set. |
+| `clean test` | Passed | 38/38. |
+| `clean package` | Passed | 38/38 and boot JAR repackaged. |
+| Final changed Docker image/Compose | Passed | Changed API image started successfully with PostgreSQL 17.10 healthy. |
+| Final PostgreSQL/Flyway run | Passed | Flyway validated and applied V1 and V2 against PostgreSQL 17.10. |
+| Final expanded smoke run | Passed | `scripts/smoke-test.sh` completed with `ALL SMOKE CHECKS PASSED`, including runtime 404, 405 and 415 checks. |
+| Clean source ZIP | Passed | Archive excludes `.env`, `.git`, `target`, PostgreSQL data and secrets. |
+
+## Remaining limitations
+
+- No functional blocker remains for the Release Candidate. Public publication, remote CI confirmation and release tagging remain separate delivery steps.
+- No Testcontainers suite was added, as requested.
+- Existing MVP limitations remain: no public deployment, refresh/revocation, advanced search, audit history, optimistic locking or production observability.
+- The documented possible N+1 behavior in paginated order mapping remains deliberately out of this hardening scope.
+
+## Recommended state
+
+**Release candidate.**
+
+The exact Docker sequence succeeded with PostgreSQL 17.10 healthy, Flyway V1/V2 applied, runtime OpenAPI JSON/YAML available, Swagger UI accessible and `scripts/smoke-test.sh` completing with `ALL SMOKE CHECKS PASSED`. The project is therefore approved as a **Release candidate**, but it is not yet a published or tagged release.

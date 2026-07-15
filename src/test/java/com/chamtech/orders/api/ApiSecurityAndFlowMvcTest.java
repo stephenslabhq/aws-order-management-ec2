@@ -32,7 +32,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -40,6 +39,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -203,8 +203,51 @@ class ApiSecurityAndFlowMvcTest {
     }
 
     @Test
-    void permitsYamlOpenApiRouteWithoutAuthentication() throws Exception {
-        mockMvc.perform(get("/v3/api-docs.yaml"))
-                .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotEqualTo(401));
+    @WithMockUser(username = "operator", roles = "OPERATOR")
+    void returnsApiErrorForUnknownRoute() throws Exception {
+        mockMvc.perform(get("/api/v1/does-not-exist")
+                        .header("X-Correlation-ID", "trace-route-404"))
+                .andExpect(status().isNotFound())
+                .andExpect(header().string("X-Correlation-ID", "trace-route-404"))
+                .andExpect(jsonPath("$.code").value("ROUTE_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("The requested route was not found"))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty())
+                .andExpect(jsonPath("$.path").value("/api/v1/does-not-exist"))
+                .andExpect(jsonPath("$.correlationId").value("trace-route-404"))
+                .andExpect(jsonPath("$.fieldErrors").isMap());
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    void returnsApiErrorForUnsupportedMethod() throws Exception {
+        mockMvc.perform(put("/api/v1/products")
+                        .header("X-Correlation-ID", "trace-method-405")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("X-Correlation-ID", "trace-method-405"))
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.message").value("The HTTP method is not supported for this route"))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty())
+                .andExpect(jsonPath("$.path").value("/api/v1/products"))
+                .andExpect(jsonPath("$.correlationId").value("trace-method-405"))
+                .andExpect(jsonPath("$.fieldErrors").isMap());
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    void returnsApiErrorForUnsupportedContentType() throws Exception {
+        mockMvc.perform(post("/api/v1/products")
+                        .header("X-Correlation-ID", "trace-media-415")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("not-json"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(header().string("X-Correlation-ID", "trace-media-415"))
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(jsonPath("$.message").value("The request Content-Type is not supported"))
+                .andExpect(jsonPath("$.timestamp").isNotEmpty())
+                .andExpect(jsonPath("$.path").value("/api/v1/products"))
+                .andExpect(jsonPath("$.correlationId").value("trace-media-415"))
+                .andExpect(jsonPath("$.fieldErrors").isMap());
     }
 }

@@ -1,4 +1,6 @@
 app:
   local-admin:
     username: ${LOCAL_ADMIN_USERNAME:admin}
-    password: ${LOCAL_ADMIN_PASSWORD}
+    password: ${LOCAL_ADMIN_PASSWORD:}
+  local-operator:
+    password: ${LOCAL_OPERATOR_PASSWORD:}
