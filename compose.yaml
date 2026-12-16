@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-cham_orders}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -32,7 +32,7 @@ services:
       LOCAL_OPERATOR_PASSWORD: ${LOCAL_OPERATOR_PASSWORD:?LOCAL_OPERATOR_PASSWORD must be set}
       SERVER_PORT: 8080
     ports:
-      - "${SERVER_PORT:-8080}:8080"
+      - "127.0.0.1:${SERVER_PORT:-8080}:8080"
     depends_on:
       postgres:
         condition: service_healthy
