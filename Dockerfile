@@ -1,18 +1,14 @@
-FROM eclipse-temurin:21-jdk-alpine AS build
-WORKDIR /workspace
-
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
-RUN ./mvnw --batch-mode dependency:go-offline
-
-COPY src/ src/
-RUN ./mvnw --batch-mode clean package
-
 FROM eclipse-temurin:21-jre-alpine
-RUN addgroup -S chamtech && adduser -S chamtech -G chamtech
-WORKDIR /app
-COPY --from=build /workspace/target/cham-orders-api-*.jar app.jar
-USER chamtech
-EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 
+RUN addgroup -S -g 10001 chamtech \
+    && adduser -S -u 10001 -G chamtech chamtech
+
+WORKDIR /app
+
+COPY --chown=10001:10001 target/cham-orders-api-*.jar app.jar
+
+USER 10001:10001
+
+EXPOSE 8080
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

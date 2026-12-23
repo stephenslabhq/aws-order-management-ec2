@@ -8,6 +8,10 @@ pipeline {
     environment {
         SONARQUBE_ENV = 'SonarQube'
         NEXUS_CREDENTIALS = 'nexus-credentials'
+        AWS_REGION = 'eu-west-2'
+        ECR_REGISTRY = '081210442423.dkr.ecr.eu-west-2.amazonaws.com'
+        ECR_REPOSITORY = 'aws-order-management-ec2/dev'
+        IMAGE_TAG = "build-${BUILD_NUMBER}"
     }
 
     stages {
@@ -94,6 +98,45 @@ EOF
                           -DskipTests
                     '''
                 }
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                    docker build \
+                      -t ${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG} .
+                '''
+            }
+        }
+
+        stage('Trivy Security Scan') {
+            steps {
+                sh '''
+                    trivy image \
+                      --scanners vuln \
+                      --severity HIGH,CRITICAL \
+                      --exit-code 1 \
+                      --format table \
+                      --output trivy-image-report.txt \
+                      ${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}
+                '''
+            }
+        }
+
+        stage('Push to Amazon ECR') {
+            steps {
+                sh '''
+                    aws ecr get-login-password --region ${AWS_REGION} |
+                    docker login \
+                      --username AWS \
+                      --password-stdin ${ECR_REGISTRY}
+
+                    docker push \
+                      ${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}
+
+                    docker logout ${ECR_REGISTRY}
+                '''
             }
         }
     }
