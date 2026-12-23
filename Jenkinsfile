@@ -167,6 +167,95 @@ EOF
                 '''
             }
         }
+
+        stage('Package Deployment') {
+            steps {
+                sh '''
+                    set -e
+
+                    printf '%s\\n' "${IMAGE_TAG}" > deployment/image-tag
+
+                    python3 - <<'PY'
+import pathlib
+import zipfile
+
+root = pathlib.Path.cwd()
+bundle = root / "deployment-bundle.zip"
+
+with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+    archive.write(root / "appspec.yml", "appspec.yml")
+
+    for path in sorted((root / "deployment").rglob("*")):
+        if path.is_file():
+            archive.write(path, path.relative_to(root).as_posix())
+
+print(f"Created deployment bundle: {bundle}")
+PY
+
+                    python3 -m zipfile -l deployment-bundle.zip
+                '''
+
+                archiveArtifacts artifacts: 'deployment-bundle.zip',
+                                 fingerprint: true
+            }
+        }
+
+        stage('Upload Deployment Bundle') {
+            steps {
+                sh '''
+                    set -e
+
+                    aws s3 cp deployment-bundle.zip \
+                        s3://aws-order-management-ec2-dev-artifacts-081210442423/deployments/${BUILD_NUMBER}/deployment-bundle.zip \
+                        --region ${AWS_REGION}
+                '''
+            }
+        }
+
+        stage('Deploy to Development') {
+            steps {
+                script {
+                    def deploymentId = sh(
+                        script: '''
+                            aws deploy create-deployment \
+                                --application-name aws-order-management-ec2-dev-cicd-application \
+                                --deployment-group-name aws-order-management-ec2-dev-cicd-deployment-group \
+                                --s3-location bucket=aws-order-management-ec2-dev-artifacts-081210442423,key=deployments/${BUILD_NUMBER}/deployment-bundle.zip,bundleType=zip \
+                                --description "Order Management ${IMAGE_TAG}" \
+                                --region ${AWS_REGION} \
+                                --query deploymentId \
+                                --output text
+                        ''',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "CodeDeploy deployment ID: ${deploymentId}"
+
+                    timeout(time: 15, unit: 'MINUTES') {
+                        waitUntil {
+                            def status = sh(
+                                script: """
+                                    aws deploy get-deployment \
+                                        --deployment-id ${deploymentId} \
+                                        --region ${AWS_REGION} \
+                                        --query deploymentInfo.status \
+                                        --output text
+                                """,
+                                returnStdout: true
+                            ).trim()
+
+                            echo "CodeDeploy status: ${status}"
+
+                            if (status == 'Failed' || status == 'Stopped') {
+                                error("CodeDeploy deployment ${status}")
+                            }
+
+                            return status == 'Succeeded'
+                        }
+                    }
+                }
+            }
+        }
     }
 
     post {
