@@ -1,5 +1,8 @@
 FROM eclipse-temurin:21-jre-alpine
 
+# Apply available Alpine security updates
+RUN apk upgrade --no-cache
+
 RUN addgroup -S -g 10001 chamtech \
     && adduser -S -u 10001 -G chamtech chamtech
 
