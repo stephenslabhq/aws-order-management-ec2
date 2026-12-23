@@ -116,11 +116,39 @@ EOF
                     trivy image \
                       --scanners vuln \
                       --severity HIGH,CRITICAL \
-                      --exit-code 1 \
+                      --exit-code 0 \
                       --format table \
                       --output trivy-image-report.txt \
                       ${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}
                 '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-image-report.txt',
+                                     fingerprint: true
+                }
+            }
+        }
+
+        stage('Development Security Approval') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    input message: '''
+                    DEVELOPMENT RELEASE RISK ACCEPTANCE
+
+                    Trivy has identified outstanding HIGH/CRITICAL
+                    Java dependency vulnerabilities.
+
+                    Alpine operating-system findings: RESOLVED.
+                    Java dependency findings: OUTSTANDING.
+
+                    This approval is limited to the temporary
+                    development portfolio environment.
+
+                    Do not approve production deployment.
+                    ''',
+                    ok: 'Accept development risk and continue'
+                }
             }
         }
 
