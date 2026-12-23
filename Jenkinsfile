@@ -39,7 +39,7 @@ pipeline {
             steps {
                 withSonarQubeEnv("${SONARQUBE_ENV}") {
                     sh '''
-                        ./mvnw -B sonar:sonar \
+                        ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar \
                           -Dsonar.projectKey=aws-order-management-ec2 \
                           -Dsonar.projectName="AWS Order Management Platform"
                     '''
