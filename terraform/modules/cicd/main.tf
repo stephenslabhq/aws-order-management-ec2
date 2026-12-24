@@ -99,6 +99,15 @@ resource "aws_iam_role_policy" "deployment" {
         Sid      = "CreateApplicationDeployment"
         Effect   = "Allow"
         Action   = ["codedeploy:CreateDeployment"]
+        Resource = aws_codedeploy_deployment_group.application.arn
+      },
+      {
+        Sid    = "ManageApplicationRevision"
+        Effect = "Allow"
+        Action = [
+          "codedeploy:GetApplicationRevision",
+          "codedeploy:RegisterApplicationRevision"
+        ]
         Resource = aws_codedeploy_app.application.arn
       },
       {
